@@ -12,6 +12,7 @@ export interface SpellDef {
   combatRating?: number;
   defenceRating?: number;
   movementAllowance?: number;
+  undead?: boolean; // only undead creatures, magic weapons, or attack spells can harm undead
 }
 
 export interface BoardPos {

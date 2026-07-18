@@ -96,7 +96,7 @@ function renderHand(you: NonNullable<GameStateMsg["wizards"][number]>, state: Ga
     const illusionLabel = document.createElement("label");
     const illusionCheckbox = document.createElement("input");
     illusionCheckbox.type = "checkbox";
-    illusionCheckbox.disabled = spellId !== "giant_rat" && spellId !== "goblin"; // only creature spells can be cast as illusions
+    illusionCheckbox.disabled = info?.category !== "creature"; // only creature spells can be cast as illusions
     illusionLabel.appendChild(illusionCheckbox);
     illusionLabel.append(" illusion");
     row.appendChild(illusionLabel);

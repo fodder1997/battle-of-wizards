@@ -7,7 +7,7 @@ import type {
   SpellTarget,
   WizardState,
 } from "./types.js";
-import { SPELLS, STARTING_HAND, WIZARD_BASE_COMBAT, WIZARD_BASE_DEFENCE, WIZARD_BASE_MAGIC_RESISTANCE, WIZARD_BASE_MOVEMENT, CREATURE_MAGIC_RESISTANCE } from "./spells.js";
+import { SPELLS, dealHand, isUndead, WIZARD_BASE_COMBAT, WIZARD_BASE_DEFENCE, WIZARD_BASE_MAGIC_RESISTANCE, WIZARD_BASE_MOVEMENT, CREATURE_MAGIC_RESISTANCE } from "./spells.js";
 import { BOARD_WIDTH, BOARD_HEIGHT, inBounds, isAdjacent, samePos, spawnPositions } from "./board.js";
 import { castChance, applyEnvironmentShift } from "./environment.js";
 import { meleeAttackWins, spellAttackKills } from "./combat.js";
@@ -50,7 +50,7 @@ export class GameEngine {
       alive: true,
       pos: positions[i],
       movesLeft: WIZARD_BASE_MOVEMENT,
-      hand: [...STARTING_HAND],
+      hand: dealHand(),
     }));
 
     this.state = {
@@ -194,7 +194,7 @@ export class GameEngine {
     for (const [seatId, sel] of this.state.pendingSelections) {
       const wizard = this.requireWizard(seatId);
       if (sel.handIndex < 0 || !sel.spellId) continue; // AI pass
-      wizard.hand.splice(sel.handIndex, 1);
+      if (sel.spellId !== "disbelieve") wizard.hand.splice(sel.handIndex, 1);
       const spell = SPELLS[sel.spellId];
 
       let success: boolean;
@@ -324,6 +324,10 @@ export class GameEngine {
     const targetOwner = isCreature(target) ? target.ownerSeat : target.seatId;
     if (targetOwner === seatId) throw new EngineError("Cannot attack your own entity.");
     if (!isAdjacent(attacker.pos, target.pos)) throw new EngineError("Target is not adjacent.");
+
+    if (isCreature(target) && isUndead(target.spellId) && !(isCreature(attacker) && isUndead(attacker.spellId))) {
+      throw new EngineError("Undead creatures can only be harmed by other undead, magic weapons, or attack spells.");
+    }
 
     const attackerCombat = isCreature(attacker) ? SPELLS[attacker.spellId].combatRating ?? 0 : WIZARD_BASE_COMBAT;
     const defenderDefence = isCreature(target) ? SPELLS[target.spellId].defenceRating ?? 0 : WIZARD_BASE_DEFENCE;
