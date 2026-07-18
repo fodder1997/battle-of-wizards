@@ -31,6 +31,8 @@ const COLOR = {
   wall: "#898781",
   wood: "#1baf7a",
   selected: "#eda100",
+  fire: "#e2984a",
+  blob: "#9b6bd0",
 };
 
 const OBJECT_GLYPH: Record<string, string> = {
@@ -38,6 +40,8 @@ const OBJECT_GLYPH: Record<string, string> = {
   magicWood: "♣",
   magicCastle: "▲",
   darkCitadel: "▲",
+  magicFire: "✱",
+  gooeyBlob: "◉",
 };
 
 const OBJECT_TINT: Record<string, string> = {
@@ -45,6 +49,8 @@ const OBJECT_TINT: Record<string, string> = {
   magicWood: COLOR.wood,
   magicCastle: COLOR.law,
   darkCitadel: COLOR.chaos,
+  magicFire: COLOR.fire,
+  gooeyBlob: COLOR.blob,
 };
 
 const BUFF_LABEL: Record<string, string> = {
@@ -170,7 +176,7 @@ function renderAlignmentMeter(state: GameStateMsg): HTMLElement {
 function renderLegend(): HTMLElement {
   const wrap = document.createElement("p");
   wrap.className = "hint";
-  wrap.textContent = "▦ Wall   ♣ Magic Wood   ▲ Castle/Citadel   † Corpse   ● living   ■ undead";
+  wrap.textContent = "▦ Wall   ♣ Magic Wood   ▲ Castle/Citadel   ✱ Magic Fire   ◉ Gooey Blob   † Corpse   ● living   ■ undead";
   return wrap;
 }
 

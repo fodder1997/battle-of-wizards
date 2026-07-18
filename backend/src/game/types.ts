@@ -32,14 +32,16 @@ export interface CreatureState {
   forcedUndead?: boolean; // Raise Dead reanimates ANY creature type as undead
 }
 
-export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel";
+export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel" | "magicFire" | "gooeyBlob";
 
 export interface ObjectState {
   id: string;
   kind: ObjectKind;
   ownerSeat: number;
   pos: BoardPos;
-  expiresRound?: number; // magicCastle / darkCitadel only -- "they don't last forever"
+  // magicCastle / darkCitadel ("they don't last forever") and magicFire /
+  // gooeyBlob (each spread tile is itself transient) only.
+  expiresRound?: number;
 }
 
 export interface CorpseState {

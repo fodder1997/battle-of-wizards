@@ -65,7 +65,7 @@ export interface CreatureView {
   undead: boolean;
 }
 
-export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel";
+export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel" | "magicFire" | "gooeyBlob";
 
 export interface ObjectView {
   id: string;

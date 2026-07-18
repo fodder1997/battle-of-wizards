@@ -78,4 +78,6 @@ export const SPELL_INFO: Record<string, SpellInfo> = Object.fromEntries([
   object("magic_wood", "Magic Wood"),
   object("magic_castle", "Magic Castle"),
   object("dark_citadel", "Dark Citadel"),
+  object("magic_fire", "Magic Fire"),
+  object("gooey_blob", "Gooey Blob"),
 ]);

@@ -19,6 +19,8 @@ import {
   BUFF_KEY_BY_SPELL,
   CASTLE_LIFESPAN_ROUNDS,
   MAGIC_WOOD_SPELL_CHANCE,
+  HAZARD_SPREAD_CHANCE,
+  HAZARD_LIFESPAN_ROUNDS,
   WIZARD_BASE_COMBAT,
   WIZARD_BASE_DEFENCE,
   WIZARD_BASE_MAGIC_RESISTANCE,
@@ -329,6 +331,8 @@ export class GameEngine {
         const obj: ObjectState = { id: randomUUID(), kind: spell.objectKind!, ownerSeat: wizard.seatId, pos };
         if (spell.objectKind === "magicCastle" || spell.objectKind === "darkCitadel") {
           obj.expiresRound = this.state.round + CASTLE_LIFESPAN_ROUNDS;
+        } else if (spell.objectKind === "magicFire" || spell.objectKind === "gooeyBlob") {
+          obj.expiresRound = this.state.round + HAZARD_LIFESPAN_ROUNDS;
         }
         this.state.objects.push(obj);
         return;
@@ -430,7 +434,13 @@ export class GameEngine {
     this.state.phase = "movement";
     for (const wizard of this.state.wizards) wizard.movesLeft = wizardMovement(wizard);
     for (const creature of this.state.creatures) {
-      creature.movesLeft = SPELLS[creature.spellId].movementAllowance ?? 0;
+      // "a covered unit can resume once uncovered" -- re-derived every phase
+      // start rather than stored, so a creature automatically frees itself
+      // the round after an enemy Gooey Blob tile expires or spreads away.
+      const trapped = this.state.objects.some(
+        (o) => o.kind === "gooeyBlob" && o.ownerSeat !== creature.ownerSeat && samePos(o.pos, creature.pos),
+      );
+      creature.movesLeft = trapped ? 0 : SPELLS[creature.spellId].movementAllowance ?? 0;
     }
     const first = this.state.wizards.find((w) => w.alive);
     this.state.activeSeat = first ? first.seatId : null;
@@ -520,7 +530,9 @@ export class GameEngine {
         this.state.activeSeat = null;
         return;
       }
+      if (this.applyHazardContactEffects()) return; // a hazard tile finished the game
       this.expireObjects();
+      this.spreadHazards();
       this.grantMagicWoodSpells();
       this.state.activeSeat = null;
       this.state.phase = "selection";
@@ -536,6 +548,60 @@ export class GameEngine {
     this.state.objects = this.state.objects.filter(
       (o) => o.expiresRound === undefined || o.expiresRound > this.state.round,
     );
+  }
+
+  // Magic Fire kills any enemy creature/wizard standing on it; Gooey Blob
+  // kills enemy wizards outright but only traps enemy creatures (handled via
+  // movesLeft in startMovementPhase, not destroyed here).
+  private applyHazardContactEffects(): boolean {
+    for (const obj of this.state.objects) {
+      if (obj.kind === "magicFire") {
+        for (const creature of [...this.state.creatures]) {
+          if (creature.ownerSeat !== obj.ownerSeat && samePos(creature.pos, obj.pos)) this.destroyEntity(creature);
+        }
+        for (const wizard of this.state.wizards) {
+          if (wizard.alive && wizard.seatId !== obj.ownerSeat && samePos(wizard.pos, obj.pos)) this.destroyEntity(wizard);
+        }
+      } else if (obj.kind === "gooeyBlob") {
+        for (const wizard of this.state.wizards) {
+          if (wizard.alive && wizard.seatId !== obj.ownerSeat && samePos(wizard.pos, obj.pos)) this.destroyEntity(wizard);
+        }
+      }
+    }
+    return this.checkWinCondition();
+  }
+
+  // "spreads randomly across the map each turn" -- each existing hazard tile
+  // independently rolls to spawn a fresh tile of the same kind on one random
+  // adjacent EMPTY tile (never directly onto an occupant; units are only ever
+  // caught by walking onto an existing tile themselves, checked next tick by
+  // applyHazardContactEffects).
+  private spreadHazards(): void {
+    const existing = this.state.objects.filter((o) => o.kind === "magicFire" || o.kind === "gooeyBlob");
+    const spawned: ObjectState[] = [];
+    for (const hazard of existing) {
+      if (Math.random() >= HAZARD_SPREAD_CHANCE) continue;
+      const deltas = [{ x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 }];
+      for (let i = deltas.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deltas[i], deltas[j]] = [deltas[j], deltas[i]];
+      }
+      for (const d of deltas) {
+        const pos = { x: hazard.pos.x + d.x, y: hazard.pos.y + d.y };
+        if (!inBounds(pos)) continue;
+        if (this.entityAt(pos) || this.state.objects.some((o) => samePos(o.pos, pos))) continue;
+        if (spawned.some((o) => samePos(o.pos, pos))) continue;
+        spawned.push({
+          id: randomUUID(),
+          kind: hazard.kind,
+          ownerSeat: hazard.ownerSeat,
+          pos,
+          expiresRound: this.state.round + HAZARD_LIFESPAN_ROUNDS,
+        });
+        break;
+      }
+    }
+    this.state.objects.push(...spawned);
   }
 
   private grantMagicWoodSpells(): void {
@@ -565,7 +631,10 @@ export class GameEngine {
   // else (and Walls, for anyone) still finds the tile occupied.
   private isBlockingObjectAt(pos: BoardPos, forSeatId?: number): boolean {
     return this.state.objects.some((o) => {
-      if (o.kind === "magicWood") return false;
+      // Magic Wood and the two hazards are walkable -- a wizard/creature has
+      // to be able to step onto Magic Fire/Gooey Blob (by choice or mistake)
+      // for the round-boundary contact effect to ever have anything to catch.
+      if (o.kind === "magicWood" || o.kind === "magicFire" || o.kind === "gooeyBlob") return false;
       if ((o.kind === "magicCastle" || o.kind === "darkCitadel") && o.ownerSeat === forSeatId) return false;
       return samePos(o.pos, pos);
     });

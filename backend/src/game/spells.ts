@@ -153,6 +153,14 @@ export const OBJECT_SPELLS: Record<string, SpellDef> = {
   magic_wood: { id: "magic_wood", name: "Magic Wood", alignment: "law", alignmentTier: 1, category: "object", baseCastChance: 0.6, targetKind: "adjacentTile", objectKind: "magicWood" },
   magic_castle: { id: "magic_castle", name: "Magic Castle", alignment: "law", alignmentTier: 1, category: "object", baseCastChance: 0.4, targetKind: "adjacentTile", objectKind: "magicCastle" },
   dark_citadel: { id: "dark_citadel", name: "Dark Citadel", alignment: "chaos", alignmentTier: 1, category: "object", baseCastChance: 0.4, targetKind: "adjacentTile", objectKind: "darkCitadel" },
+  // Spreading hazards: "kills enemy units it covers, spreads randomly across
+  // the map each turn" / "covers/attacks enemy units; a covered unit can
+  // resume once uncovered, except wizards, who die if covered" per the
+  // research doc. Modeled as one ObjectState per burning/gooey tile -- see
+  // HAZARD_SPREAD_CHANCE / HAZARD_LIFESPAN_ROUNDS below and the engine's
+  // spreadHazards/applyHazardContactEffects.
+  magic_fire: { id: "magic_fire", name: "Magic Fire", alignment: "chaos", alignmentTier: 1, category: "object", baseCastChance: 0.4, targetKind: "adjacentTile", objectKind: "magicFire" },
+  gooey_blob: { id: "gooey_blob", name: "Gooey Blob", alignment: "chaos", alignmentTier: 1, category: "object", baseCastChance: 0.4, targetKind: "adjacentTile", objectKind: "gooeyBlob" },
 };
 
 // How many rounds a Castle/Citadel shelters its owner before crumbling ("they
@@ -160,6 +168,13 @@ export const OBJECT_SPELLS: Record<string, SpellDef> = {
 export const CASTLE_LIFESPAN_ROUNDS = 15;
 // Per-round chance a wizard standing in a Magic Wood tile gains a bonus spell.
 export const MAGIC_WOOD_SPELL_CHANCE = 0.3;
+// Magic Fire / Gooey Blob: per round-boundary tick, chance an existing hazard
+// tile spreads onto one random adjacent EMPTY tile, and how many rounds a
+// single hazard tile lasts before burning out/drying up. The manual gives no
+// exact numbers for either, so these are estimates in the same spirit as
+// CASTLE_LIFESPAN_ROUNDS above.
+export const HAZARD_SPREAD_CHANCE = 0.35;
+export const HAZARD_LIFESPAN_ROUNDS = 6;
 
 export const SPELLS: Record<string, SpellDef> = {
   ...CREATURES,
