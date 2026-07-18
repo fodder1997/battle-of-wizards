@@ -14,6 +14,23 @@ interface SelectedEntity {
   pos: { x: number; y: number };
 }
 
+const OBJECT_LABEL: Record<string, string> = {
+  wall: "▦",
+  magicWood: "♣",
+  magicCastle: "▲",
+  darkCitadel: "▲",
+};
+
+const BUFF_LABEL: Record<string, string> = {
+  armour: "Armour",
+  shield: "Shield",
+  sword: "Sword",
+  knife: "Knife",
+  bow: "Bow",
+  wings: "Wings",
+  shadowForm: "Shadow Form",
+};
+
 // Persists across re-renders within one game (a fresh gameState triggers a
 // full re-render, but the user's in-progress click sequence shouldn't reset).
 let pendingSpell: { handIndex: number; asIllusion: boolean } | null = null;
@@ -41,6 +58,7 @@ export function renderGame(container: HTMLElement, state: GameStateMsg, actions:
   }
 
   container.appendChild(renderBoard(state, actions));
+  container.appendChild(renderBuffsSummary(state));
 
   if (state.phase === "selection" && you?.alive) {
     container.appendChild(renderHand(you, state, actions));
@@ -68,6 +86,19 @@ function renderHud(state: GameStateMsg): HTMLElement {
   return hud;
 }
 
+function renderBuffsSummary(state: GameStateMsg): HTMLElement {
+  const wrap = document.createElement("div");
+  for (const w of state.wizards) {
+    const active = (Object.entries(w.buffs) as [string, boolean][]).filter(([, on]) => on).map(([k]) => BUFF_LABEL[k]);
+    if (active.length === 0) continue;
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = `${w.name}: ${active.join(", ")}`;
+    wrap.appendChild(p);
+  }
+  return wrap;
+}
+
 function renderHand(you: NonNullable<GameStateMsg["wizards"][number]>, state: GameStateMsg, actions: GameActions): HTMLElement {
   const wrap = document.createElement("div");
   const title = document.createElement("h3");
@@ -85,6 +116,12 @@ function renderHand(you: NonNullable<GameStateMsg["wizards"][number]>, state: Ga
     if (isPending) btn.style.outline = "2px solid yellow";
     btn.addEventListener("click", () => {
       if (isPending) {
+        pendingSpell = null;
+        rerenderHint();
+        return;
+      }
+      if (info?.targetKind === "none") {
+        actions.onSelectSpell(handIndex, illusionCheckbox.checked, undefined);
         pendingSpell = null;
       } else {
         pendingSpell = { handIndex, asIllusion: illusionCheckbox.checked };
@@ -112,15 +149,18 @@ function renderHand(you: NonNullable<GameStateMsg["wizards"][number]>, state: Ga
 
   function rerenderHint(): void {
     if (!pendingSpell) {
-      hint.textContent = "Pick a spell, then click a board tile or a creature/wizard to target it.";
+      hint.textContent = "Pick a spell to target or cast it.";
       return;
     }
     const spellId = you.hand![pendingSpell.handIndex];
     const info = SPELL_INFO[spellId];
-    hint.textContent =
-      info?.targetKind === "adjacentTile"
-        ? `Click an empty tile next to your wizard to place ${info.name}.`
-        : `Click a creature or wizard to target with ${info?.name ?? spellId}.`;
+    if (info?.targetKind === "adjacentTile") {
+      hint.textContent = `Click an empty tile next to your wizard to place ${info.name}.`;
+    } else if (info?.targetKind === "corpse") {
+      hint.textContent = `Click a corpse on the board to target with ${info.name}.`;
+    } else {
+      hint.textContent = `Click a creature or wizard to target with ${info?.name ?? spellId}.`;
+    }
   }
 
   return wrap;
@@ -151,7 +191,17 @@ function renderBoard(state: GameStateMsg, actions: GameActions): HTMLElement {
 
       const wizard = state.wizards.find((w) => w.alive && w.pos.x === x && w.pos.y === y);
       const creature = state.creatures.find((c) => c.pos.x === x && c.pos.y === y);
+      const object = state.objects.find((o) => o.pos.x === x && o.pos.y === y);
+      const corpse = state.corpses.find((c) => c.pos.x === x && c.pos.y === y);
 
+      if (object) {
+        cell.textContent = OBJECT_LABEL[object.kind] ?? "?";
+        cell.style.color = "#888";
+      }
+      if (!wizard && !creature && corpse) {
+        cell.textContent = "†";
+        cell.style.color = "#888";
+      }
       if (wizard) {
         cell.textContent = wizard.name[0]?.toUpperCase() ?? "W";
         cell.style.background = wizard.color;
@@ -169,7 +219,7 @@ function renderBoard(state: GameStateMsg, actions: GameActions): HTMLElement {
         cell.style.outline = "2px solid yellow";
       }
 
-      cell.addEventListener("click", () => handleCellClick(x, y, wizard, creature, state, you, actions));
+      cell.addEventListener("click", () => handleCellClick(x, y, wizard, creature, corpse, state, you, actions));
       grid.appendChild(cell);
     }
   }
@@ -182,6 +232,7 @@ function handleCellClick(
   y: number,
   wizard: GameStateMsg["wizards"][number] | undefined,
   creature: GameStateMsg["creatures"][number] | undefined,
+  corpse: GameStateMsg["corpses"][number] | undefined,
   state: GameStateMsg,
   you: GameStateMsg["wizards"][number] | undefined,
   actions: GameActions,
@@ -193,6 +244,9 @@ function handleCellClick(
     let target: SpellTarget | undefined;
     if (info.targetKind === "adjacentTile") {
       target = { x, y };
+    } else if (info.targetKind === "corpse") {
+      if (!corpse) return;
+      target = { corpseId: corpse.id };
     } else if (info.targetKind === "creatureOrWizard") {
       if (creature) target = { creatureId: creature.id };
       else if (wizard) target = { wizardSeat: wizard.seatId };

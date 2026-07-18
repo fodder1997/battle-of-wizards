@@ -1,4 +1,4 @@
-import type { SpellDef } from "./types.js";
+import type { SpellDef, WizardBuffs } from "./types.js";
 
 // Real stats transcribed from the research doc's creature-stats chart
 // (spectrumcomputing.co.uk fan reference, ~31 of 32 creatures; "Giant" wasn't
@@ -76,6 +76,12 @@ export const CREATURES: Record<string, SpellDef> = {
   // Not present in the source chart -- estimated in line with similarly
   // unspectacular, non-flying/mount/undead "big brute" creatures (Ogre/Bear).
   giant: creature("giant", "Giant", "law", 1, 6, 6, 1, 0.45),
+  // Shadow Wood is placed like a creature spell and "can be selected as
+  // though a creature... cannot move but can attack creatures next to them"
+  // per the manual -- modeled directly as a move=0 creature rather than a
+  // new entity type, since that reuses all the existing creature/attack
+  // machinery for free.
+  shadow_wood_tree: creature("shadow_wood_tree", "Shadow Wood", "chaos", 1, 3, 3, 0, 0.6),
 };
 
 export const ATTACK_SPELLS: Record<string, SpellDef> = {
@@ -105,19 +111,77 @@ export const MISC_SPELLS: Record<string, SpellDef> = {
   chaos_1: { id: "chaos_1", name: "Chaos-1", alignment: "chaos", alignmentTier: 1, category: "misc", baseCastChance: 0.8, targetKind: "none" },
   chaos_2: { id: "chaos_2", name: "Chaos-2", alignment: "chaos", alignmentTier: 2, category: "misc", baseCastChance: 0.5, targetKind: "none" },
   disbelieve: { id: "disbelieve", name: "Disbelieve", alignment: "neutral", alignmentTier: 0, category: "misc", baseCastChance: 1.0, targetKind: "creatureOrWizard" },
+  // Reanimates a corpse left on the board as an undead creature under the caster's control.
+  raise_dead: { id: "raise_dead", name: "Raise Dead", alignment: "chaos", alignmentTier: 1, category: "misc", baseCastChance: 0.5, targetKind: "corpse" },
+  // Success scales with the target's Magic Resistance (lower = easier), resolved like an attack spell rather than the alignment-based formula.
+  subversion: { id: "subversion", name: "Subversion", alignment: "neutral", alignmentTier: 0, category: "misc", baseCastChance: 0.5, targetKind: "creatureOrWizard", combatRating: 5 },
+  // Only castable while standing on a Magic Wood tile (checked in the engine); scrambles all creatures/objects to random empty tiles.
+  turmoil: { id: "turmoil", name: "Turmoil", alignment: "chaos", alignmentTier: 1, category: "misc", baseCastChance: 0.5, targetKind: "none" },
 };
 
-export const SPELLS: Record<string, SpellDef> = { ...CREATURES, ...ATTACK_SPELLS, ...MISC_SPELLS };
+export const WIZARD_BUFF_SPELLS: Record<string, SpellDef> = {
+  magic_armour: { id: "magic_armour", name: "Magic Armour", alignment: "law", alignmentTier: 1, category: "wizardBuff", baseCastChance: 0.5, targetKind: "none" },
+  magic_shield: { id: "magic_shield", name: "Magic Shield", alignment: "law", alignmentTier: 1, category: "wizardBuff", baseCastChance: 0.7, targetKind: "none" },
+  magic_sword: { id: "magic_sword", name: "Magic Sword", alignment: "law", alignmentTier: 1, category: "wizardBuff", baseCastChance: 0.5, targetKind: "none" },
+  magic_knife: { id: "magic_knife", name: "Magic Knife", alignment: "law", alignmentTier: 1, category: "wizardBuff", baseCastChance: 0.7, targetKind: "none" },
+  magic_bow: { id: "magic_bow", name: "Magic Bow", alignment: "law", alignmentTier: 1, category: "wizardBuff", baseCastChance: 0.6, targetKind: "none" },
+  magic_wings: { id: "magic_wings", name: "Magic Wings", alignment: "neutral", alignmentTier: 0, category: "wizardBuff", baseCastChance: 0.5, targetKind: "none" },
+  shadow_form: { id: "shadow_form", name: "Shadow Form", alignment: "neutral", alignmentTier: 0, category: "wizardBuff", baseCastChance: 0.5, targetKind: "none" },
+};
+
+// Mutually-exclusive buff pairs -- casting one clears the other, per the manual
+// ("You cannot have a Sword and Knife at the same time" / same for Armour+Shield).
+export const BUFF_EXCLUSIONS: Record<string, string> = {
+  magic_sword: "magic_knife",
+  magic_knife: "magic_sword",
+  magic_armour: "magic_shield",
+  magic_shield: "magic_armour",
+};
+
+export const BUFF_KEY_BY_SPELL: Record<string, keyof WizardBuffs> = {
+  magic_armour: "armour",
+  magic_shield: "shield",
+  magic_sword: "sword",
+  magic_knife: "knife",
+  magic_bow: "bow",
+  magic_wings: "wings",
+  shadow_form: "shadowForm",
+};
+
+export const OBJECT_SPELLS: Record<string, SpellDef> = {
+  wall: { id: "wall", name: "Wall", alignment: "neutral", alignmentTier: 0, category: "object", baseCastChance: 0.7, targetKind: "adjacentTile", objectKind: "wall" },
+  magic_wood: { id: "magic_wood", name: "Magic Wood", alignment: "law", alignmentTier: 1, category: "object", baseCastChance: 0.6, targetKind: "adjacentTile", objectKind: "magicWood" },
+  magic_castle: { id: "magic_castle", name: "Magic Castle", alignment: "law", alignmentTier: 1, category: "object", baseCastChance: 0.4, targetKind: "adjacentTile", objectKind: "magicCastle" },
+  dark_citadel: { id: "dark_citadel", name: "Dark Citadel", alignment: "chaos", alignmentTier: 1, category: "object", baseCastChance: 0.4, targetKind: "adjacentTile", objectKind: "darkCitadel" },
+};
+
+// How many rounds a Castle/Citadel shelters its owner before crumbling ("they
+// don't last forever" -- the manual gives no exact number).
+export const CASTLE_LIFESPAN_ROUNDS = 15;
+// Per-round chance a wizard standing in a Magic Wood tile gains a bonus spell.
+export const MAGIC_WOOD_SPELL_CHANCE = 0.3;
+
+export const SPELLS: Record<string, SpellDef> = {
+  ...CREATURES,
+  ...ATTACK_SPELLS,
+  ...MISC_SPELLS,
+  ...WIZARD_BUFF_SPELLS,
+  ...OBJECT_SPELLS,
+};
 
 // Spells dealt at random into a wizard's starting hand -- everything except
 // Disbelieve, which is appended separately and never consumed (see engine.ts).
 const DEALABLE_SPELL_IDS = Object.keys(SPELLS).filter((id) => id !== "disbelieve");
 const HAND_SIZE = 9;
 
+export function drawRandomSpell(): string {
+  return DEALABLE_SPELL_IDS[Math.floor(Math.random() * DEALABLE_SPELL_IDS.length)];
+}
+
 export function dealHand(): string[] {
   const hand: string[] = [];
   for (let i = 0; i < HAND_SIZE; i++) {
-    hand.push(DEALABLE_SPELL_IDS[Math.floor(Math.random() * DEALABLE_SPELL_IDS.length)]);
+    hand.push(drawRandomSpell());
   }
   hand.push("disbelieve");
   return hand;
@@ -135,7 +199,7 @@ export const CREATURE_MAGIC_RESISTANCE: Record<string, number> = {
   red_dragon: 5, golden_dragon: 5, king_cobra: 1, crocodile: 2, elf: 7, gorilla: 2,
   faun: 8, orc: 4, ogre: 6, horse: 1, pegasus: 7, bat: 4, unicorn: 7, gryphon: 6,
   green_dragon: 4, vampire: 5, spectre: 4, skeleton: 4, ghost: 6, wraith: 5, zombie: 3,
-  lion: 3, bear: 2, hydra: 6, giant: 3,
+  lion: 3, bear: 2, hydra: 6, giant: 3, shadow_wood_tree: 3,
 };
 
 export function isUndead(spellId: string): boolean {

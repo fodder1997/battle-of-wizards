@@ -35,7 +35,17 @@ export interface BoardPos {
   y: number;
 }
 
-export type SpellTarget = BoardPos | { creatureId: string } | { wizardSeat: number };
+export type SpellTarget = BoardPos | { creatureId: string } | { wizardSeat: number } | { corpseId: string };
+
+export interface WizardBuffs {
+  armour: boolean;
+  shield: boolean;
+  sword: boolean;
+  knife: boolean;
+  bow: boolean;
+  wings: boolean;
+  shadowForm: boolean;
+}
 
 export interface WizardView {
   seatId: number;
@@ -45,7 +55,8 @@ export interface WizardView {
   pos: BoardPos;
   movesLeft: number;
   handCount: number;
-  hand?: string[];
+  hand?: string[]; // present only for the recipient's own wizard
+  buffs: WizardBuffs;
 }
 
 export interface CreatureView {
@@ -53,8 +64,23 @@ export interface CreatureView {
   spellId: string;
   ownerSeat: number;
   pos: BoardPos;
-  real: boolean;
+  real: boolean; // illusions appear as real (true) to everyone but their owner
   movesLeft: number;
+}
+
+export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel";
+
+export interface ObjectView {
+  id: string;
+  kind: ObjectKind;
+  ownerSeat: number;
+  pos: BoardPos;
+}
+
+export interface CorpseView {
+  id: string;
+  spellId: string;
+  pos: BoardPos;
 }
 
 export type GamePhase = "selection" | "casting" | "movement" | "gameOver";
@@ -65,6 +91,8 @@ export interface GameStateMsg {
   alignment: { law: number; chaos: number };
   wizards: WizardView[];
   creatures: CreatureView[];
+  objects: ObjectView[];
+  corpses: CorpseView[];
   round: number;
   turnLimit: number;
   phase: GamePhase;

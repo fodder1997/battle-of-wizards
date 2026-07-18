@@ -1,5 +1,6 @@
-export type SpellCategory = "creature" | "attack" | "misc";
+export type SpellCategory = "creature" | "attack" | "misc" | "wizardBuff" | "object";
 export type Alignment = "law" | "chaos" | "neutral";
+export type TargetKind = "adjacentTile" | "creatureOrWizard" | "corpse" | "none";
 
 export interface SpellDef {
   id: string;
@@ -8,11 +9,12 @@ export interface SpellDef {
   alignmentTier: 0 | 1 | 2; // magnitude of environment shift on a successful REAL cast; 0 for neutral
   category: SpellCategory;
   baseCastChance: number; // 0-1
-  targetKind: "adjacentTile" | "creatureOrWizard" | "none";
+  targetKind: TargetKind;
   combatRating?: number;
   defenceRating?: number;
   movementAllowance?: number;
   undead?: boolean; // only undead creatures, magic weapons, or attack spells can harm undead
+  objectKind?: ObjectKind; // for category "object"
 }
 
 export interface BoardPos {
@@ -27,6 +29,37 @@ export interface CreatureState {
   pos: BoardPos;
   real: boolean;
   movesLeft: number;
+  forcedUndead?: boolean; // Raise Dead reanimates ANY creature type as undead
+}
+
+export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel";
+
+export interface ObjectState {
+  id: string;
+  kind: ObjectKind;
+  ownerSeat: number;
+  pos: BoardPos;
+  expiresRound?: number; // magicCastle / darkCitadel only -- "they don't last forever"
+}
+
+export interface CorpseState {
+  id: string;
+  spellId: string;
+  pos: BoardPos;
+}
+
+export interface WizardBuffs {
+  armour: boolean;
+  shield: boolean;
+  sword: boolean;
+  knife: boolean;
+  bow: boolean;
+  wings: boolean;
+  shadowForm: boolean;
+}
+
+export function freshBuffs(): WizardBuffs {
+  return { armour: false, shield: false, sword: false, knife: false, bow: false, wings: false, shadowForm: false };
 }
 
 export interface WizardState {
@@ -37,6 +70,7 @@ export interface WizardState {
   pos: BoardPos;
   movesLeft: number;
   hand: string[];
+  buffs: WizardBuffs;
 }
 
 export interface AlignmentState {
@@ -46,7 +80,7 @@ export interface AlignmentState {
 
 export type GamePhase = "selection" | "casting" | "movement" | "gameOver";
 
-export type SpellTarget = BoardPos | { creatureId: string } | { wizardSeat: number };
+export type SpellTarget = BoardPos | { creatureId: string } | { wizardSeat: number } | { corpseId: string };
 
 export interface PendingSelection {
   handIndex: number;
@@ -60,6 +94,8 @@ export interface GameState {
   alignment: AlignmentState;
   wizards: WizardState[];
   creatures: CreatureState[];
+  objects: ObjectState[];
+  corpses: CorpseState[];
   round: number;
   turnLimit: number;
   phase: GamePhase;
