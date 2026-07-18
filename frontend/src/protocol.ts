@@ -30,7 +30,55 @@ export interface GameStartingMsg {
   seats: SeatInfo[];
 }
 
-export type ServerMsg = LobbyStateMsg | ErrorMsg | GameStartingMsg;
+export interface BoardPos {
+  x: number;
+  y: number;
+}
+
+export type SpellTarget = BoardPos | { creatureId: string } | { wizardSeat: number };
+
+export interface WizardView {
+  seatId: number;
+  name: string;
+  color: string;
+  alive: boolean;
+  pos: BoardPos;
+  movesLeft: number;
+  handCount: number;
+  hand?: string[];
+}
+
+export interface CreatureView {
+  id: string;
+  spellId: string;
+  ownerSeat: number;
+  pos: BoardPos;
+  real: boolean;
+  movesLeft: number;
+}
+
+export type GamePhase = "selection" | "casting" | "movement" | "gameOver";
+
+export interface GameStateMsg {
+  type: "gameState";
+  board: { width: number; height: number };
+  alignment: { law: number; chaos: number };
+  wizards: WizardView[];
+  creatures: CreatureView[];
+  round: number;
+  turnLimit: number;
+  phase: GamePhase;
+  activeSeat: number | null;
+  winnerSeat: number | null;
+  yourSeat: number | null;
+}
+
+export interface CastResultMsg {
+  type: "castResult";
+  results: { seatId: number; spellId: string; success: boolean }[];
+}
+
+export type ServerMsg = LobbyStateMsg | ErrorMsg | GameStartingMsg | GameStateMsg | CastResultMsg;
 
 export interface JoinMsg {
   type: "join";
@@ -58,9 +106,39 @@ export interface StartGameMsg {
   type: "startGame";
 }
 
+export interface SelectSpellMsg {
+  type: "selectSpell";
+  handIndex: number;
+  asIllusion: boolean;
+  target?: SpellTarget;
+}
+
+export interface MoveMsg {
+  type: "move";
+  entityKind: "wizard" | "creature";
+  entityId: string;
+  dx: -1 | 0 | 1;
+  dy: -1 | 0 | 1;
+}
+
+export interface AttackMsg {
+  type: "attack";
+  entityKind: "wizard" | "creature";
+  entityId: string;
+  targetId: string;
+}
+
+export interface EndTurnMsg {
+  type: "endTurn";
+}
+
 export type ClientMsg =
   | JoinMsg
   | ClaimSeatMsg
   | SetNumWizardsMsg
   | SetSeatModeMsg
-  | StartGameMsg;
+  | StartGameMsg
+  | SelectSpellMsg
+  | MoveMsg
+  | AttackMsg
+  | EndTurnMsg;

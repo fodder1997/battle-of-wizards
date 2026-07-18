@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
 import { GameSession, SessionError } from "./game/session.js";
+import { GameEngine, EngineError } from "./game/engine.js";
 import type { ClientMsg, ServerMsg } from "./protocol.js";
 
 const PORT = Number(process.env.PORT ?? 3300);
@@ -50,6 +51,7 @@ const httpServer = createServer((req, res) => {
 const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 const session = new GameSession();
 const sockets = new Map<string, WebSocket>();
+let engine: GameEngine | null = null;
 
 function send(ws: WebSocket, msg: ServerMsg): void {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
@@ -58,6 +60,22 @@ function send(ws: WebSocket, msg: ServerMsg): void {
 function broadcastLobbyState(): void {
   for (const [connectionId, ws] of sockets) {
     send(ws, { type: "lobbyState", ...session.snapshot(connectionId) });
+  }
+}
+
+function broadcastGameState(): void {
+  if (!engine) return;
+  for (const [connectionId, ws] of sockets) {
+    send(ws, { type: "gameState", ...engine.snapshotFor(session.getSeatId(connectionId)) });
+  }
+}
+
+function broadcastCastResultsIfAny(): void {
+  if (!engine) return;
+  const results = engine.consumeCastResults();
+  if (results.length === 0) return;
+  for (const [, ws] of sockets) {
+    send(ws, { type: "castResult", results });
   }
 }
 
@@ -78,6 +96,8 @@ wss.on("connection", (ws) => {
       return;
     }
 
+    const gameMessageTypes = ["selectSpell", "move", "attack", "endTurn"];
+
     try {
       switch (msg.type) {
         case "join":
@@ -94,21 +114,44 @@ wss.on("connection", (ws) => {
           break;
         case "startGame": {
           const seats = session.startGame(connectionId);
+          engine = new GameEngine(
+            seats.map((s) => ({ seatId: s.seatId, name: s.name ?? "", color: s.color ?? "#888888", isAi: s.mode === "ai" })),
+          );
           for (const [, socket] of sockets) {
             send(socket, { type: "gameStarting", seats });
           }
+          broadcastCastResultsIfAny();
+          broadcastGameState();
           return;
+        }
+        case "selectSpell":
+        case "move":
+        case "attack":
+        case "endTurn": {
+          if (!engine) throw new EngineError("Game hasn't started.");
+          const seatId = session.getSeatId(connectionId);
+          if (seatId === null) throw new EngineError("You don't have a seat in this game.");
+          if (msg.type === "selectSpell") engine.submitSelection(seatId, msg.handIndex, msg.asIllusion, msg.target);
+          else if (msg.type === "move") engine.moveEntity(seatId, msg.entityKind, msg.entityId, msg.dx, msg.dy);
+          else if (msg.type === "attack") engine.attackEntity(seatId, msg.entityKind, msg.entityId, msg.targetId);
+          else engine.endTurn(seatId);
+          break;
         }
         default:
           sendError(ws, `Unknown message type: ${(msg as { type: string }).type}`);
           return;
       }
     } catch (err) {
-      sendError(ws, err instanceof SessionError ? err.message : "Internal error.");
+      sendError(ws, err instanceof SessionError || err instanceof EngineError ? err.message : "Internal error.");
       return;
     }
 
-    broadcastLobbyState();
+    if (gameMessageTypes.includes(msg.type)) {
+      broadcastCastResultsIfAny();
+      broadcastGameState();
+    } else {
+      broadcastLobbyState();
+    }
   });
 
   ws.on("close", () => {

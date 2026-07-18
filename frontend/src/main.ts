@@ -1,5 +1,6 @@
 import { LobbyClient } from "./net/client.js";
 import { renderLobby } from "./ui/lobby.js";
+import { renderGame, resetGameUiState } from "./ui/game.js";
 import type { ServerMsg } from "./protocol.js";
 
 const joinScreen = document.getElementById("join-screen") as HTMLDivElement;
@@ -32,11 +33,22 @@ function handleMessage(msg: ServerMsg): void {
       showStatus(`Error: ${msg.message}`);
       break;
     case "gameStarting":
+      resetGameUiState();
       lobbyScreen.style.display = "none";
       gameScreen.style.display = "block";
-      gameScreen.innerHTML = `<h2>Game starting!</h2><p>${msg.seats
-        .map((s) => `Seat ${s.seatId + 1}: ${s.name ?? "AI"} (${s.mode})`)
-        .join("<br>")}</p><p><em>The actual game board isn't built yet &mdash; next up.</em></p>`;
+      break;
+    case "gameState":
+      renderGame(gameScreen, msg, {
+        onSelectSpell: (handIndex, asIllusion, target) =>
+          client?.send({ type: "selectSpell", handIndex, asIllusion, target }),
+        onMove: (entityKind, entityId, dx, dy) => client?.send({ type: "move", entityKind, entityId, dx, dy }),
+        onAttack: (entityKind, entityId, targetId) =>
+          client?.send({ type: "attack", entityKind, entityId, targetId }),
+        onEndTurn: () => client?.send({ type: "endTurn" }),
+      });
+      break;
+    case "castResult":
+      // Rendered implicitly via the gameState that follows; nothing to do here yet.
       break;
   }
 }

@@ -131,6 +131,10 @@ export class GameSession {
     return this.hostConnectionId === connectionId;
   }
 
+  getSeatId(connectionId: string): number | null {
+    return this.connections.get(connectionId)?.seatId ?? null;
+  }
+
   snapshot(forConnectionId: string) {
     return {
       hostConnectionId: this.hostConnectionId ?? "",

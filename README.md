@@ -25,8 +25,8 @@ Tracking the build order from [DESIGN.md](DESIGN.md#suggested-build-order):
 
 - [x] **1. Backend lobby skeleton** — HTTP+WebSocket server, join/claim-seat/AI-fill/start-game flow, host permission checks. (`backend/`)
 - [x] **2. Frontend skeleton** — connect, show lobby, claim seat, resize wizard count, fill seats with AI, start game. Vanilla TS + esbuild, no framework. (`frontend/`) Verified in a real browser with two simultaneous players.
-- [ ] **3. Turn engine** — selection → casting → movement/combat → next round, minimal spell subset, no AI yet
-- [ ] **4. Combat resolution** — attack rating vs. defence + undead rule
-- [ ] **5. Full spell table** — all ~32 creatures + object/attack/wizard/misc spells wired in
-- [ ] **6. AI bot policy** — fills empty seats
-- [ ] **7. Canvas rendering + HUD polish**
+- [x] **3. Turn engine** — selection → casting → movement/combat → next round, wired with a minimal 4-spell subset (Giant Rat, Goblin, Magic Bolt, Disbelieve). Hidden hands and per-viewer illusion/real filtering (opponents see illusions as real) both verified working live. Basic AI stub plays its own turns so AI seats don't block the game (the *smart* AI policy is still step 6). (`backend/src/game/`)
+- [x] **4. Combat resolution** — single opposed-check model (matches the original's "combat probability" charts rather than HP pools): melee uses combat vs. defence, attack spells check the target's Magic Resistance instead. Win condition verified. *Undead immunity rule not yet modeled — no undead creatures in the minimal spell set yet.*
+- [ ] **5. Full spell table** — all ~32 creatures + object/attack/wizard/misc spells wired in (currently just the 4-spell minimal subset)
+- [ ] **6. AI bot policy** — current AI is a non-blocking stub (random legal move); real heuristics still needed
+- [ ] **7. Canvas rendering + HUD polish** — board currently renders as a plain DOM grid, not canvas
