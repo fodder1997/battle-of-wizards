@@ -100,7 +100,7 @@ export interface GameStateMsg {
 
 export interface CastResultMsg {
   type: "castResult";
-  results: { seatId: number; spellId: string; success: boolean }[];
+  results: { seatId: number; spellId: string; success: boolean; target?: SpellTarget }[];
 }
 
 export type ServerMsg = LobbyStateMsg | ErrorMsg | GameStartingMsg | GameStateMsg | CastResultMsg;

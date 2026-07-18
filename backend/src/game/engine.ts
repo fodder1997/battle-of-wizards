@@ -39,6 +39,7 @@ export interface CastResult {
   seatId: number;
   spellId: string;
   success: boolean;
+  target?: SpellTarget;
 }
 
 interface Seat {
@@ -261,7 +262,7 @@ export class GameEngine {
         if (!castAsIllusion && spell.id !== "disbelieve") applyEnvironmentShift(this.state.alignment, spell);
         this.applyEffect(wizard, spell, sel.asIllusion, sel.target);
       }
-      results.push({ seatId, spellId: spell.id, success });
+      results.push({ seatId, spellId: spell.id, success, target: sel.target });
     }
 
     this.lastCastResults = results;

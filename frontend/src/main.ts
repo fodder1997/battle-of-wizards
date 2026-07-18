@@ -1,7 +1,8 @@
 import { LobbyClient } from "./net/client.js";
 import { renderLobby } from "./ui/lobby.js";
-import { renderGame, resetGameUiState } from "./ui/game.js";
-import type { ServerMsg } from "./protocol.js";
+import { renderGame, resetGameUiState, triggerCastResults } from "./ui/game.js";
+import { unlockAudio } from "./audio/sfx.js";
+import type { GameStateMsg, ServerMsg } from "./protocol.js";
 
 const joinScreen = document.getElementById("join-screen") as HTMLDivElement;
 const joinForm = document.getElementById("join-form") as HTMLFormElement;
@@ -12,6 +13,10 @@ const gameScreen = document.getElementById("game-screen") as HTMLDivElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 
 let client: LobbyClient | null = null;
+// Held so a later "castResult" message can resolve caster/target positions
+// against the state as it was *before* this cast resolved (the server
+// broadcasts castResult ahead of the gameState that applies its effects).
+let lastGameState: GameStateMsg | null = null;
 
 function showStatus(message: string): void {
   statusEl.textContent = message;
@@ -46,9 +51,13 @@ function handleMessage(msg: ServerMsg): void {
           client?.send({ type: "attack", entityKind, entityId, targetId }),
         onEndTurn: () => client?.send({ type: "endTurn" }),
       });
+      lastGameState = msg;
       break;
     case "castResult":
-      // Rendered implicitly via the gameState that follows; nothing to do here yet.
+      // Arrives just before the gameState that applies these effects -- use
+      // the state as it stood *before* this cast to resolve caster/target
+      // positions (an attack's target may no longer exist afterward).
+      if (lastGameState) triggerCastResults(msg.results, lastGameState);
       break;
   }
 }
@@ -59,6 +68,7 @@ joinForm.addEventListener("submit", (e) => {
   const color = colorInput.value;
   if (!name) return;
 
+  unlockAudio(); // this submit click is the first guaranteed user gesture, required before any sound can play
   showStatus("Connecting...");
   client = new LobbyClient(
     () => {

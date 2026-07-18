@@ -1,5 +1,8 @@
-import type { GameStateMsg, SpellTarget } from "../protocol.js";
+import type { CastResultMsg, GameStateMsg, SpellTarget } from "../protocol.js";
 import { SPELL_INFO } from "../spellInfo.js";
+import { CREATURE_ARCHETYPE, drawWizardIcon } from "./sprites.js";
+import { clearEffects, spawnEffect, startEffectLoop } from "./animations.js";
+import { isMuted, playCastFailure, playCastSuccess, playImpact, playProjectile, setMuted } from "../audio/sfx.js";
 
 export interface GameActions {
   onSelectSpell(handIndex: number, asIllusion: boolean, target?: SpellTarget): void;
@@ -33,6 +36,8 @@ const COLOR = {
   selected: "#eda100",
   fire: "#e2984a",
   blob: "#9b6bd0",
+  success: "#3ecf6b",
+  miss: "#8a8a85",
 };
 
 const OBJECT_GLYPH: Record<string, string> = {
@@ -68,9 +73,25 @@ const BUFF_LABEL: Record<string, string> = {
 let pendingSpell: { handIndex: number; asIllusion: boolean } | null = null;
 let selectedEntity: SelectedEntity | null = null;
 
+// The board canvas is deliberately kept alive across renderGame() calls
+// (rather than recreated each time, like the rest of this file's DOM) so an
+// in-flight cast animation isn't torn down the instant the next gameState
+// message arrives -- castResult and the gameState that resolves it arrive
+// back-to-back with no gap, so a fresh-canvas-per-render approach would cut
+// every animation short before it finished.
+let boardCanvas: HTMLCanvasElement | null = null;
+let boardCtx: CanvasRenderingContext2D | null = null;
+let latestState: GameStateMsg | null = null;
+let latestActions: GameActions | null = null;
+
 export function resetGameUiState(): void {
   pendingSpell = null;
   selectedEntity = null;
+  boardCanvas = null;
+  boardCtx = null;
+  latestState = null;
+  latestActions = null;
+  clearEffects();
 }
 
 export function renderGame(container: HTMLElement, state: GameStateMsg, actions: GameActions): void {
@@ -78,6 +99,7 @@ export function renderGame(container: HTMLElement, state: GameStateMsg, actions:
   const you = state.wizards.find((w) => w.seatId === state.yourSeat);
 
   container.appendChild(renderPhaseBanner(state));
+  container.appendChild(renderMuteToggle());
   container.appendChild(renderAlignmentMeter(state));
 
   if (state.phase === "gameOver") {
@@ -173,10 +195,21 @@ function renderAlignmentMeter(state: GameStateMsg): HTMLElement {
   return wrap;
 }
 
+function renderMuteToggle(): HTMLElement {
+  const btn = document.createElement("button");
+  btn.textContent = isMuted() ? "🔇 Sound off" : "🔊 Sound on";
+  btn.style.fontSize = "0.8rem";
+  btn.addEventListener("click", () => {
+    setMuted(!isMuted());
+    btn.textContent = isMuted() ? "🔇 Sound off" : "🔊 Sound on";
+  });
+  return btn;
+}
+
 function renderLegend(): HTMLElement {
   const wrap = document.createElement("p");
   wrap.className = "hint";
-  wrap.textContent = "▦ Wall   ♣ Magic Wood   ▲ Castle/Citadel   ✱ Magic Fire   ◉ Gooey Blob   † Corpse   ● living   ■ undead";
+  wrap.textContent = "▦ Wall   ♣ Magic Wood   ▲ Castle/Citadel   ✱ Magic Fire   ◉ Gooey Blob   † Corpse   faded = undead";
   return wrap;
 }
 
@@ -269,35 +302,107 @@ function findEntitiesAt(state: GameStateMsg, x: number, y: number) {
 }
 
 function renderBoard(state: GameStateMsg, actions: GameActions): HTMLElement {
+  latestState = state;
+  latestActions = actions;
+
   const wrap = document.createElement("div");
   wrap.style.margin = "0.5rem 0";
   wrap.style.lineHeight = "0"; // avoid extra inline-canvas whitespace gap
 
-  const canvas = document.createElement("canvas");
-  canvas.width = state.board.width * CELL_SIZE;
-  canvas.height = state.board.height * CELL_SIZE;
-  canvas.style.imageRendering = "pixelated";
-  canvas.style.cursor = "pointer";
-  canvas.style.border = `1px solid ${COLOR.grid}`;
-  wrap.appendChild(canvas);
+  if (!boardCanvas) {
+    boardCanvas = document.createElement("canvas");
+    boardCanvas.width = state.board.width * CELL_SIZE;
+    boardCanvas.height = state.board.height * CELL_SIZE;
+    boardCanvas.style.imageRendering = "pixelated";
+    boardCanvas.style.cursor = "pointer";
+    boardCanvas.style.border = `1px solid ${COLOR.grid}`;
+    boardCtx = boardCanvas.getContext("2d")!;
 
-  const ctx = canvas.getContext("2d")!;
-  drawBoard(ctx, state);
+    boardCanvas.addEventListener("click", (e) => {
+      if (!latestState || !latestActions || !boardCanvas || !boardCtx) return;
+      const rect = boardCanvas.getBoundingClientRect();
+      const scaleX = boardCanvas.width / rect.width;
+      const scaleY = boardCanvas.height / rect.height;
+      const x = Math.floor(((e.clientX - rect.left) * scaleX) / CELL_SIZE);
+      const y = Math.floor(((e.clientY - rect.top) * scaleY) / CELL_SIZE);
+      if (x < 0 || y < 0 || x >= latestState.board.width || y >= latestState.board.height) return;
+      const { wizard, creature, corpse } = findEntitiesAt(latestState, x, y);
+      const you = latestState.wizards.find((w) => w.seatId === latestState!.yourSeat);
+      handleCellClick(x, y, wizard, creature, corpse, latestState, you, latestActions);
+      drawBoard(boardCtx, latestState); // reflect selection highlight immediately, without waiting for a server round-trip
+    });
+  }
 
-  canvas.addEventListener("click", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = Math.floor(((e.clientX - rect.left) * scaleX) / CELL_SIZE);
-    const y = Math.floor(((e.clientY - rect.top) * scaleY) / CELL_SIZE);
-    if (x < 0 || y < 0 || x >= state.board.width || y >= state.board.height) return;
-    const { wizard, creature, corpse } = findEntitiesAt(state, x, y);
-    const you = state.wizards.find((w) => w.seatId === state.yourSeat);
-    handleCellClick(x, y, wizard, creature, corpse, state, you, actions);
-    drawBoard(ctx, state); // reflect selection highlight immediately, without waiting for a server round-trip
-  });
+  wrap.appendChild(boardCanvas);
+  drawBoard(boardCtx!, state);
+  // resume any in-flight cast animation on top of the freshly drawn static frame
+  startEffectLoop(boardCtx!, () => drawBoard(boardCtx!, latestState!));
 
   return wrap;
+}
+
+function boardPx(pos: { x: number; y: number }): { x: number; y: number } {
+  return { x: pos.x * CELL_SIZE + CELL_SIZE / 2, y: pos.y * CELL_SIZE + CELL_SIZE / 2 };
+}
+
+// Turns a castResult (seatId/spellId/success/target) into a visual + sound
+// effect: a projectile+impact for attack-category spells with a resolvable
+// target, or a cast pulse/fizzle at the caster's tile for everything else.
+// `beforeState` must be the gameState from *before* this cast resolved (the
+// server broadcasts castResult ahead of the following gameState), since an
+// attack's target creature may no longer exist once the new state arrives.
+export function triggerCastResults(results: CastResultMsg["results"], beforeState: GameStateMsg): void {
+  if (!boardCtx) return; // no board mounted yet -- nothing to animate onto
+  for (const result of results) {
+    const caster = beforeState.wizards.find((w) => w.seatId === result.seatId);
+    if (!caster) continue;
+    const casterPx = boardPx(caster.pos);
+    const info = SPELL_INFO[result.spellId];
+
+    let targetPx: { x: number; y: number } | undefined;
+    if (info?.category === "attack" && result.target) {
+      if ("creatureId" in result.target) {
+        const creature = beforeState.creatures.find((c) => c.id === (result.target as { creatureId: string }).creatureId);
+        if (creature) targetPx = boardPx(creature.pos);
+      } else if ("wizardSeat" in result.target) {
+        const wizard = beforeState.wizards.find((w) => w.seatId === (result.target as { wizardSeat: number }).wizardSeat);
+        if (wizard) targetPx = boardPx(wizard.pos);
+      }
+    }
+
+    if (targetPx) {
+      playProjectile();
+      spawnEffect({
+        kind: "projectile",
+        start: performance.now(),
+        duration: 300,
+        from: casterPx,
+        to: targetPx,
+        color: result.success ? COLOR.success : COLOR.miss,
+        onComplete: () => {
+          playImpact(result.success);
+          spawnEffect({
+            kind: "impact",
+            start: performance.now(),
+            duration: 300,
+            at: targetPx,
+            color: result.success ? COLOR.success : COLOR.miss,
+          });
+        },
+      });
+    } else {
+      if (result.success) playCastSuccess();
+      else playCastFailure();
+      spawnEffect({
+        kind: result.success ? "castPulse" : "fizzle",
+        start: performance.now(),
+        duration: result.success ? 450 : 350,
+        at: casterPx,
+        color: result.success ? COLOR.selected : COLOR.miss,
+      });
+    }
+  }
+  startEffectLoop(boardCtx, () => drawBoard(boardCtx!, latestState ?? beforeState));
 }
 
 function drawBoard(ctx: CanvasRenderingContext2D, state: GameStateMsg): void {
@@ -354,22 +459,24 @@ function drawBoard(ctx: CanvasRenderingContext2D, state: GameStateMsg): void {
     const px = creature.pos.x * CELL_SIZE + CELL_SIZE / 2;
     const py = creature.pos.y * CELL_SIZE + CELL_SIZE / 2;
     const r = CELL_SIZE * 0.36;
+    const archetype = CREATURE_ARCHETYPE[creature.spellId];
 
     ctx.save();
     if (isMine && !creature.real) ctx.setLineDash([3, 2]); // your own illusions look "sketchy" to you only
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
-    if (creature.undead) {
-      ctx.rect(px - r, py - r, r * 2, r * 2); // square = undead
+    if (archetype) {
+      archetype.fn(ctx, px, py, r * (archetype.scale ?? 1), color, creature.undead);
     } else {
-      ctx.arc(px, py, r, 0, Math.PI * 2); // circle = living
+      // fallback for any creature id not yet in the archetype table
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#00000066";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = "#00000066";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
     ctx.restore();
 
     ctx.fillStyle = "#0b0b0b";
@@ -381,13 +488,7 @@ function drawBoard(ctx: CanvasRenderingContext2D, state: GameStateMsg): void {
     const px = cx(wizard.pos.x);
     const py = cy(wizard.pos.y);
     const r = CELL_SIZE * 0.42;
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fillStyle = wizard.color;
-    ctx.fill();
-    ctx.strokeStyle = wizard.seatId === state.yourSeat ? "#ffffff" : "#00000066";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    drawWizardIcon(ctx, px, py, r, wizard.color, wizard.seatId === state.yourSeat);
     ctx.fillStyle = "#0b0b0b";
     ctx.font = "bold 14px system-ui, sans-serif";
     ctx.fillText(wizard.name[0]?.toUpperCase() ?? "W", px, py);
