@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chaos: Battle of Wizards</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #111;
+      color: #eee;
+      max-width: 640px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+    h1 { font-size: 1.4rem; }
+    table.seats { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+    table.seats th, table.seats td {
+      border: 1px solid #444;
+      padding: 0.4rem 0.6rem;
+      text-align: left;
+    }
+    button { cursor: pointer; padding: 0.3rem 0.7rem; margin-right: 0.3rem; }
+    input[type="text"] { padding: 0.3rem; }
+    #status {
+      display: none;
+      background: #402020;
+      border: 1px solid #703030;
+      padding: 0.5rem;
+      margin: 1rem 0;
+    }
+    .hint { color: #999; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>Chaos: Battle of Wizards</h1>
+  <div id="status"></div>
+
+  <div id="join-screen">
+    <form id="join-form">
+      <label>Name: <input type="text" id="name-input" required maxlength="20" /></label><br /><br />
+      <label>Color: <input type="color" id="color-input" value="#e04040" /></label><br /><br />
+      <button type="submit">Connect</button>
+    </form>
+  </div>
+
+  <div id="lobby-screen" style="display: none"></div>
+  <div id="game-screen" style="display: none"></div>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
