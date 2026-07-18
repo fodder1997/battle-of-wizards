@@ -30,6 +30,47 @@
       margin: 1rem 0;
     }
     .hint { color: #999; font-size: 0.9rem; }
+
+    .phase-banner {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      font-size: 0.95rem;
+      margin: 0.75rem 0 0.4rem;
+    }
+    .phase-pill {
+      background: #2c2c2a;
+      color: #eee;
+      border-radius: 999px;
+      padding: 0.1rem 0.6rem;
+      font-size: 0.8rem;
+      text-transform: capitalize;
+    }
+    .alignment-meter {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .alignment-label { font-size: 0.85rem; white-space: nowrap; }
+    .alignment-track {
+      flex: 1;
+      display: flex;
+      height: 8px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .alignment-half { width: 50%; height: 100%; display: flex; }
+    .alignment-half-law { justify-content: flex-end; }
+    .alignment-half-chaos { justify-content: flex-start; }
+    .alignment-fill { height: 100%; transition: width 0.2s ease; }
+    .spell-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.25rem;
+    }
+    .game-over { font-size: 1.2rem; margin-top: 1rem; }
   </style>
 </head>
 <body>

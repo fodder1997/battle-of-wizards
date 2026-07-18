@@ -14,11 +14,37 @@ interface SelectedEntity {
   pos: { x: number; y: number };
 }
 
-const OBJECT_LABEL: Record<string, string> = {
+const CELL_SIZE = 32;
+
+// Dark-mode diverging pair (blue/red) + chart chrome, from the dataviz skill's
+// reference palette -- validated for CVD/contrast via validate_palette.js.
+const COLOR = {
+  surface: "#1a1a19",
+  tile: "#232322",
+  tileAlt: "#1f1f1e",
+  grid: "#2c2c2a",
+  ink: "#ffffff",
+  muted: "#c3c2b7",
+  law: "#3987e5",
+  chaos: "#e66767",
+  midpoint: "#383835",
+  wall: "#898781",
+  wood: "#1baf7a",
+  selected: "#eda100",
+};
+
+const OBJECT_GLYPH: Record<string, string> = {
   wall: "▦",
   magicWood: "♣",
   magicCastle: "▲",
   darkCitadel: "▲",
+};
+
+const OBJECT_TINT: Record<string, string> = {
+  wall: COLOR.wall,
+  magicWood: COLOR.wood,
+  magicCastle: COLOR.law,
+  darkCitadel: COLOR.chaos,
 };
 
 const BUFF_LABEL: Record<string, string> = {
@@ -45,10 +71,12 @@ export function renderGame(container: HTMLElement, state: GameStateMsg, actions:
   container.innerHTML = "";
   const you = state.wizards.find((w) => w.seatId === state.yourSeat);
 
-  container.appendChild(renderHud(state));
+  container.appendChild(renderPhaseBanner(state));
+  container.appendChild(renderAlignmentMeter(state));
 
   if (state.phase === "gameOver") {
     const p = document.createElement("p");
+    p.className = "game-over";
     p.innerHTML =
       state.winnerSeat === null
         ? "<strong>Draw</strong> &mdash; turn limit reached."
@@ -58,6 +86,7 @@ export function renderGame(container: HTMLElement, state: GameStateMsg, actions:
   }
 
   container.appendChild(renderBoard(state, actions));
+  container.appendChild(renderLegend());
   container.appendChild(renderBuffsSummary(state));
 
   if (state.phase === "selection" && you?.alive) {
@@ -75,15 +104,74 @@ export function renderGame(container: HTMLElement, state: GameStateMsg, actions:
   }
 }
 
-function renderHud(state: GameStateMsg): HTMLElement {
-  const hud = document.createElement("div");
+function renderPhaseBanner(state: GameStateMsg): HTMLElement {
+  const banner = document.createElement("div");
+  banner.className = "phase-banner";
   const activeName = state.wizards.find((w) => w.seatId === state.activeSeat)?.name;
-  hud.innerHTML = `
-    <p>Round ${state.round} / ${state.turnLimit} &mdash; Phase: <strong>${state.phase}</strong>
-    ${state.phase === "movement" ? ` &mdash; ${activeName ?? "?"}'s turn` : ""}</p>
-    <p>Alignment &mdash; Law: ${state.alignment.law} | Chaos: ${state.alignment.chaos}</p>
+  banner.innerHTML = `
+    <span>Round ${state.round} / ${state.turnLimit}</span>
+    <span class="phase-pill">${state.phase}</span>
+    ${state.phase === "movement" ? `<span>${activeName ?? "?"}&rsquo;s turn</span>` : ""}
   `;
-  return hud;
+  return banner;
+}
+
+// A diverging bar (blue=Law / red=Chaos, neutral gray midpoint) rather than
+// plain numbers -- the two counters are independent per the manual's errata
+// (see DESIGN.md), but visualizing them as opposite ends of one scale reads
+// faster than two separate stats.
+function renderAlignmentMeter(state: GameStateMsg): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "alignment-meter";
+
+  const SOFT_CAP = 10; // counters are unbounded; this just sets how "full" the bar reads
+  const lawFrac = Math.min(state.alignment.law, SOFT_CAP) / SOFT_CAP;
+  const chaosFrac = Math.min(state.alignment.chaos, SOFT_CAP) / SOFT_CAP;
+
+  const lawLabel = document.createElement("span");
+  lawLabel.className = "alignment-label";
+  lawLabel.style.color = COLOR.law;
+  lawLabel.textContent = `Law ${state.alignment.law}`;
+
+  const track = document.createElement("div");
+  track.className = "alignment-track";
+  track.style.background = COLOR.midpoint;
+
+  const lawHalf = document.createElement("div");
+  lawHalf.className = "alignment-half alignment-half-law";
+  const lawFill = document.createElement("div");
+  lawFill.className = "alignment-fill";
+  lawFill.style.background = COLOR.law;
+  lawFill.style.width = `${lawFrac * 100}%`;
+  lawHalf.appendChild(lawFill);
+
+  const chaosHalf = document.createElement("div");
+  chaosHalf.className = "alignment-half alignment-half-chaos";
+  const chaosFill = document.createElement("div");
+  chaosFill.className = "alignment-fill";
+  chaosFill.style.background = COLOR.chaos;
+  chaosFill.style.width = `${chaosFrac * 100}%`;
+  chaosHalf.appendChild(chaosFill);
+
+  track.appendChild(lawHalf);
+  track.appendChild(chaosHalf);
+
+  const chaosLabel = document.createElement("span");
+  chaosLabel.className = "alignment-label";
+  chaosLabel.style.color = COLOR.chaos;
+  chaosLabel.textContent = `Chaos ${state.alignment.chaos}`;
+
+  wrap.appendChild(lawLabel);
+  wrap.appendChild(track);
+  wrap.appendChild(chaosLabel);
+  return wrap;
+}
+
+function renderLegend(): HTMLElement {
+  const wrap = document.createElement("p");
+  wrap.className = "hint";
+  wrap.textContent = "▦ Wall   ♣ Magic Wood   ▲ Castle/Citadel   † Corpse   ● living   ■ undead";
+  return wrap;
 }
 
 function renderBuffsSummary(state: GameStateMsg): HTMLElement {
@@ -113,7 +201,7 @@ function renderHand(you: NonNullable<GameStateMsg["wizards"][number]>, state: Ga
     const btn = document.createElement("button");
     btn.textContent = info?.name ?? spellId;
     const isPending = pendingSpell?.handIndex === handIndex;
-    if (isPending) btn.style.outline = "2px solid yellow";
+    if (isPending) btn.style.outline = `2px solid ${COLOR.selected}`;
     btn.addEventListener("click", () => {
       if (isPending) {
         pendingSpell = null;
@@ -166,65 +254,153 @@ function renderHand(you: NonNullable<GameStateMsg["wizards"][number]>, state: Ga
   return wrap;
 }
 
+function findEntitiesAt(state: GameStateMsg, x: number, y: number) {
+  const wizard = state.wizards.find((w) => w.alive && w.pos.x === x && w.pos.y === y);
+  const creature = state.creatures.find((c) => c.pos.x === x && c.pos.y === y);
+  const object = state.objects.find((o) => o.pos.x === x && o.pos.y === y);
+  const corpse = state.corpses.find((c) => c.pos.x === x && c.pos.y === y);
+  return { wizard, creature, object, corpse };
+}
+
 function renderBoard(state: GameStateMsg, actions: GameActions): HTMLElement {
-  const grid = document.createElement("div");
-  grid.style.display = "grid";
-  grid.style.gridTemplateColumns = `repeat(${state.board.width}, 28px)`;
-  grid.style.gridTemplateRows = `repeat(${state.board.height}, 28px)`;
-  grid.style.gap = "1px";
-  grid.style.margin = "0.5rem 0";
+  const wrap = document.createElement("div");
+  wrap.style.margin = "0.5rem 0";
+  wrap.style.lineHeight = "0"; // avoid extra inline-canvas whitespace gap
 
-  const you = state.wizards.find((w) => w.seatId === state.yourSeat);
+  const canvas = document.createElement("canvas");
+  canvas.width = state.board.width * CELL_SIZE;
+  canvas.height = state.board.height * CELL_SIZE;
+  canvas.style.imageRendering = "pixelated";
+  canvas.style.cursor = "pointer";
+  canvas.style.border = `1px solid ${COLOR.grid}`;
+  wrap.appendChild(canvas);
 
-  for (let y = 0; y < state.board.height; y++) {
-    for (let x = 0; x < state.board.width; x++) {
-      const cell = document.createElement("div");
-      cell.style.width = "28px";
-      cell.style.height = "28px";
-      cell.style.background = "#222";
-      cell.style.display = "flex";
-      cell.style.alignItems = "center";
-      cell.style.justifyContent = "center";
-      cell.style.fontSize = "12px";
-      cell.style.cursor = "pointer";
-      cell.style.boxSizing = "border-box";
+  const ctx = canvas.getContext("2d")!;
+  drawBoard(ctx, state);
 
-      const wizard = state.wizards.find((w) => w.alive && w.pos.x === x && w.pos.y === y);
-      const creature = state.creatures.find((c) => c.pos.x === x && c.pos.y === y);
-      const object = state.objects.find((o) => o.pos.x === x && o.pos.y === y);
-      const corpse = state.corpses.find((c) => c.pos.x === x && c.pos.y === y);
+  canvas.addEventListener("click", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = Math.floor(((e.clientX - rect.left) * scaleX) / CELL_SIZE);
+    const y = Math.floor(((e.clientY - rect.top) * scaleY) / CELL_SIZE);
+    if (x < 0 || y < 0 || x >= state.board.width || y >= state.board.height) return;
+    const { wizard, creature, corpse } = findEntitiesAt(state, x, y);
+    const you = state.wizards.find((w) => w.seatId === state.yourSeat);
+    handleCellClick(x, y, wizard, creature, corpse, state, you, actions);
+    drawBoard(ctx, state); // reflect selection highlight immediately, without waiting for a server round-trip
+  });
 
-      if (object) {
-        cell.textContent = OBJECT_LABEL[object.kind] ?? "?";
-        cell.style.color = "#888";
-      }
-      if (!wizard && !creature && corpse) {
-        cell.textContent = "†";
-        cell.style.color = "#888";
-      }
-      if (wizard) {
-        cell.textContent = wizard.name[0]?.toUpperCase() ?? "W";
-        cell.style.background = wizard.color;
-        cell.style.color = "#000";
-        cell.style.borderRadius = "50%";
-      } else if (creature) {
-        const owner = state.wizards.find((w) => w.seatId === creature.ownerSeat);
-        cell.textContent = (SPELL_INFO[creature.spellId]?.name ?? creature.spellId)[0]?.toUpperCase() ?? "?";
-        cell.style.background = owner?.color ?? "#666";
-        cell.style.color = "#000";
-        cell.style.opacity = "0.75";
-      }
+  return wrap;
+}
 
-      if (selectedEntity && selectedEntity.pos.x === x && selectedEntity.pos.y === y) {
-        cell.style.outline = "2px solid yellow";
-      }
+function drawBoard(ctx: CanvasRenderingContext2D, state: GameStateMsg): void {
+  const { width, height } = state.board;
+  ctx.clearRect(0, 0, width * CELL_SIZE, height * CELL_SIZE);
 
-      cell.addEventListener("click", () => handleCellClick(x, y, wizard, creature, corpse, state, you, actions));
-      grid.appendChild(cell);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? COLOR.tile : COLOR.tileAlt;
+      ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
     }
   }
+  ctx.strokeStyle = COLOR.grid;
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= width; x++) {
+    ctx.beginPath();
+    ctx.moveTo(x * CELL_SIZE + 0.5, 0);
+    ctx.lineTo(x * CELL_SIZE + 0.5, height * CELL_SIZE);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= height; y++) {
+    ctx.beginPath();
+    ctx.moveTo(0, y * CELL_SIZE + 0.5);
+    ctx.lineTo(width * CELL_SIZE, y * CELL_SIZE + 0.5);
+    ctx.stroke();
+  }
 
-  return grid;
+  const cx = (x: number) => x * CELL_SIZE + CELL_SIZE / 2;
+  const cy = (y: number) => y * CELL_SIZE + CELL_SIZE / 2;
+
+  ctx.font = "14px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (const corpse of state.corpses) {
+    ctx.fillStyle = COLOR.muted;
+    ctx.fillText("†", cx(corpse.pos.x), cy(corpse.pos.y));
+  }
+
+  for (const obj of state.objects) {
+    const tint = OBJECT_TINT[obj.kind] ?? COLOR.wall;
+    ctx.fillStyle = tint + "33"; // translucent tint fill
+    ctx.fillRect(obj.pos.x * CELL_SIZE + 2, obj.pos.y * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
+    ctx.strokeStyle = tint;
+    ctx.strokeRect(obj.pos.x * CELL_SIZE + 2, obj.pos.y * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
+    ctx.fillStyle = tint;
+    ctx.fillText(OBJECT_GLYPH[obj.kind] ?? "?", cx(obj.pos.x), cy(obj.pos.y));
+  }
+
+  for (const creature of state.creatures) {
+    const owner = state.wizards.find((w) => w.seatId === creature.ownerSeat);
+    const color = owner?.color ?? COLOR.wall;
+    const isMine = creature.ownerSeat === state.yourSeat;
+    const px = creature.pos.x * CELL_SIZE + CELL_SIZE / 2;
+    const py = creature.pos.y * CELL_SIZE + CELL_SIZE / 2;
+    const r = CELL_SIZE * 0.36;
+
+    ctx.save();
+    if (isMine && !creature.real) ctx.setLineDash([3, 2]); // your own illusions look "sketchy" to you only
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    if (creature.undead) {
+      ctx.rect(px - r, py - r, r * 2, r * 2); // square = undead
+    } else {
+      ctx.arc(px, py, r, 0, Math.PI * 2); // circle = living
+    }
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "#00000066";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = "#0b0b0b";
+    ctx.fillText((SPELL_INFO[creature.spellId]?.name ?? creature.spellId)[0]?.toUpperCase() ?? "?", px, py);
+  }
+
+  for (const wizard of state.wizards) {
+    if (!wizard.alive) continue;
+    const px = cx(wizard.pos.x);
+    const py = cy(wizard.pos.y);
+    const r = CELL_SIZE * 0.42;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = wizard.color;
+    ctx.fill();
+    ctx.strokeStyle = wizard.seatId === state.yourSeat ? "#ffffff" : "#00000066";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#0b0b0b";
+    ctx.font = "bold 14px system-ui, sans-serif";
+    ctx.fillText(wizard.name[0]?.toUpperCase() ?? "W", px, py);
+    ctx.font = "14px system-ui, sans-serif";
+  }
+
+  if (selectedEntity) {
+    ctx.strokeStyle = COLOR.selected;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(selectedEntity.pos.x * CELL_SIZE + 1.5, selectedEntity.pos.y * CELL_SIZE + 1.5, CELL_SIZE - 3, CELL_SIZE - 3);
+  }
+  if (state.activeSeat !== null) {
+    const active = state.wizards.find((w) => w.seatId === state.activeSeat);
+    if (active && state.phase === "movement") {
+      ctx.strokeStyle = COLOR.ink + "55";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(active.pos.x * CELL_SIZE + 1, active.pos.y * CELL_SIZE + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+    }
+  }
 }
 
 function handleCellClick(

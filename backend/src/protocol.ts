@@ -62,6 +62,7 @@ export interface CreatureView {
   pos: BoardPos;
   real: boolean; // illusions appear as real (true) to everyone but their owner
   movesLeft: number;
+  undead: boolean;
 }
 
 export type ObjectKind = "wall" | "magicWood" | "magicCastle" | "darkCitadel";

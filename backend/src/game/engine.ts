@@ -636,6 +636,7 @@ export class GameEngine {
         pos: c.pos,
         real: c.ownerSeat === seatId ? c.real : true,
         movesLeft: c.movesLeft,
+        undead: c.forcedUndead === true || isUndead(c.spellId),
       })),
       objects: this.state.objects.map((o) => ({ id: o.id, kind: o.kind, ownerSeat: o.ownerSeat, pos: o.pos })),
       corpses: this.state.corpses.map((c) => ({ id: c.id, spellId: c.spellId, pos: c.pos })),
